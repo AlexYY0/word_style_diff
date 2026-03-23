@@ -181,44 +181,66 @@ def compare_documents(template_path, filled_path):
                     # 段落对比逻辑 (保持不变)
                     style_name = p.style.name
                     actual_props = get_all_properties(p)
+
+                    discrepancies_found = []
                     standard_ref = None
+                    checked_heading = []
                     if style_name in style_ref[heading_text_num]:
+                        checked_heading.append(heading_text_num)
                         standard_ref = style_ref[heading_text_num][style_name]
+                        if not actual_props["run_properties"].issubset(standard_ref["run_properties"]):
+                            discrepancies_found.append("字体属性不匹配")
+                        if actual_props["paragraph_properties"] not in standard_ref["paragraph_properties"]:
+                            discrepancies_found.append("段落属性不匹配")
                     # 获取堂兄弟节点
-                    if standard_ref is None:
+                    if standard_ref is None or len(discrepancies_found) > 0:  # 重新判断
                         cousin_levels = get_cousin_levels(heading_text_num)
                         for cousin_level in cousin_levels:
                             if style_name in style_ref[cousin_level]:
+                                checked_heading.append(cousin_level)
+                                discrepancies_found.clear()  # 清空，重新判断
                                 standard_ref = style_ref[cousin_level][style_name]
+                                if not actual_props["run_properties"].issubset(standard_ref["run_properties"]):
+                                    discrepancies_found.append("字体属性不匹配")
+                                if actual_props["paragraph_properties"] not in standard_ref["paragraph_properties"]:
+                                    discrepancies_found.append("段落属性不匹配")
                                 break
                     # 获取兄弟节点
-                    if standard_ref is None:
+                    if standard_ref is None or len(discrepancies_found) > 0:
                         brother_levels = get_brother_levels(heading_text_num)
                         for brother_level in brother_levels:
                             if style_name in style_ref[brother_level]:
+                                checked_heading.append(brother_level)
+                                discrepancies_found.clear()  # 清空，重新判断
                                 standard_ref = style_ref[brother_level][style_name]
+                                if not actual_props["run_properties"].issubset(standard_ref["run_properties"]):
+                                    discrepancies_found.append("字体属性不匹配")
+                                if actual_props["paragraph_properties"] not in standard_ref["paragraph_properties"]:
+                                    discrepancies_found.append("段落属性不匹配")
                                 break
                     # 获取祖父节点
-                    if standard_ref is None:
+                    if standard_ref is None or len(discrepancies_found) > 0:
                         grandfather_levels = get_grandfather_levels(heading_text_num)
                         for grandfather_level in grandfather_levels:
                             if style_name in style_ref[grandfather_level]:
+                                checked_heading.append(grandfather_level)
+                                discrepancies_found.clear()  # 清空，重新判断
                                 standard_ref = style_ref[grandfather_level][style_name]
+                                if not actual_props["run_properties"].issubset(standard_ref["run_properties"]):
+                                    discrepancies_found.append("字体属性不匹配")
+                                if actual_props["paragraph_properties"] not in standard_ref["paragraph_properties"]:
+                                    discrepancies_found.append("段落属性不匹配")
                                 break
                     # 全局样式
                     if standard_ref is None:
-                        standard_ref = style_ref[style_name]
+                        if style_name in style_ref:
+                            global_check = True
+                            standard_ref = style_ref[style_name]
+                            if not actual_props["run_properties"].issubset(standard_ref["run_properties"]):
+                                discrepancies_found.append("字体属性不匹配")
+                            if actual_props["paragraph_properties"] not in standard_ref["paragraph_properties"]:
+                                discrepancies_found.append("段落属性不匹配")
 
-                    # elif style_name in style_ref[reset_level(heading_text_num)]:
-                    #     standard_ref = style_ref[reset_level(heading_text_num)][style_name]
-                    # elif style_name in style_ref[high_level(reset_level(heading_text_num))]:
-                    #     standard_ref = style_ref[high_level(reset_level(heading_text_num))][style_name]
-
-                    discrepancies_found = []
-                    if not actual_props["run_properties"].issubset(standard_ref["run_properties"]):
-                        discrepancies_found.append("字体属性不匹配")
-                    if actual_props["paragraph_properties"] not in standard_ref["paragraph_properties"]:
-                        discrepancies_found.append("段落属性不匹配")
 
                     if discrepancies_found:
                         discrepancies.append(
@@ -228,6 +250,15 @@ def compare_documents(template_path, filled_path):
                             f"  - 内容: '{p.text.strip()[:20]}...'\n"
                             f"  - 差异: {'，'.join(discrepancies_found)}。\n"
                         )
+                    else:
+                        if len(checked_heading) > 1:
+                            discrepancies.append(
+                                f"【请注意】：虽然没有检测到差异，但该段落与标准文档的{'、'.join(checked_heading[:-1])}样式存在差异，但与标准文档的{checked_heading[-1]}样式一致。\n"
+                                f"  - 章节: {current_heading}\n"
+                                f"  - 位置: 第{para_count}个段落 (样式: {style_name})\n"
+                                f"  - 内容: '{p.text.strip()[:20]}...'\n"
+                                f"  - 差异: {'，'.join(discrepancies_found)}。\n"
+                            )
             elif element.tag.endswith('tbl'):
                 table = next(table_iter)
                 rows = len(table.rows)
@@ -318,14 +349,18 @@ def get_cousin_levels(level):
     :param level: 字符串序号
     :return: 堂兄弟级序号
     """
-    # 分割字符串
-    parts = level.split('.')
-    if len(parts) == 3:
-        return [f'{parts[0]}.{i}.{parts[2]}' for i in range(int(parts[1]) - 1, 0, -1)]
-    elif len(parts) == 2:
-        return [f'{i}.{parts[1]}' for i in range(int(parts[0]) - 1, 0, -1)]
-    elif len(parts) == 1:
-        return [f'{i}' for i in range(int(parts[0]) - 1, 0, -1)]
+    try:
+        # 分割字符串
+        parts = level.split('.')
+        if len(parts) == 3:
+            return [f'{parts[0]}.{i}.{parts[2]}' for i in range(int(parts[1]) - 1, 0, -1)]
+        elif len(parts) == 2:
+            return [f'{i}.{parts[1]}' for i in range(int(parts[0]) - 1, 0, -1)]
+        elif len(parts) == 1:
+            return [f'{i}' for i in range(int(parts[0]) - 1, 0, -1)]
+    except Exception as e:
+        return level
+
 
 def get_brother_levels(level):
     """
@@ -333,14 +368,18 @@ def get_brother_levels(level):
     :param level: 字符串序号
     :return: 兄弟级序号
     """
-    # 分割字符串
-    parts = level.split('.')
-    if len(parts) == 3:
-        return [f'{parts[0]}.{parts[1]}.{i}' for i in range(int(parts[2]) - 1, 0, -1)]
-    elif len(parts) == 2:
-        return [f'{parts[0]}.{i}' for i in range(int(parts[1]) - 1, 0, -1)]
-    elif len(parts) == 1:
-        return [f'{i}' for i in range(int(parts[0]) - 1, 0, -1)]
+    try:
+        # 分割字符串
+        parts = level.split('.')
+        if len(parts) == 3:
+            return [f'{parts[0]}.{parts[1]}.{i}' for i in range(int(parts[2]) - 1, 0, -1)]
+        elif len(parts) == 2:
+            return [f'{parts[0]}.{i}' for i in range(int(parts[1]) - 1, 0, -1)]
+        elif len(parts) == 1:
+            return [f'{i}' for i in range(int(parts[0]) - 1, 0, -1)]
+    except:
+        return level
+
 
 def get_grandfather_levels(level):
     """
@@ -348,14 +387,18 @@ def get_grandfather_levels(level):
     :param level: 字符串序号
     :return: 祖父级序号
     """
-    # 分割字符串
-    parts = level.split('.')
-    if len(parts) == 3:
-        return [f'{i}.{parts[1]}.{parts[2]}' for i in range(int(parts[0]) - 1, 0, -1)]
-    elif len(parts) == 2:
-        return [f'{i}.{parts[1]}' for i in range(int(parts[0]) - 1, 0, -1)]
-    elif len(parts) == 1:
-        return [f'{i}' for i in range(int(parts[0]) - 1, 0, -1)]
+    try:
+        # 分割字符串
+        parts = level.split('.')
+        if len(parts) == 3:
+            return [f'{i}.{parts[1]}.{parts[2]}' for i in range(int(parts[0]) - 1, 0, -1)]
+        elif len(parts) == 2:
+            return [f'{i}.{parts[1]}' for i in range(int(parts[0]) - 1, 0, -1)]
+        elif len(parts) == 1:
+            return [f'{i}' for i in range(int(parts[0]) - 1, 0, -1)]
+    except Exception as e:
+        return level
+
 
 def get_heading_text_num(text):
     """
@@ -398,11 +441,14 @@ if __name__ == '__main__':
     print(get_cousin_levels('10.10.10'))
     print(get_cousin_levels('10.10'))
     print(get_cousin_levels('10'))
+    print(get_cousin_levels('标题'))
     print('------------------------')
     print(get_brother_levels('10.10.10'))
     print(get_brother_levels('10.10'))
     print(get_brother_levels('10'))
+    print(get_brother_levels('标题'))
     print('------------------------')
     print(get_grandfather_levels('10.10.10'))
     print(get_grandfather_levels('10.10'))
     print(get_grandfather_levels('10'))
+    print(get_grandfather_levels('标题'))
